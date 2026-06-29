@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CONFIG>
+  <Compiler Value="C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe" Date="1469150858"/>
+  <Params Value=" -MObjFPC -Scghi -O1 -gw3 -gl -l -vewnhibq &quot;-FiD:\Dokumente Luca\Code Projektes\Lazarus\Games_Projekte\Projekt Snake\api\test\lib\x86_64-win64&quot; &quot;-FuD:\Dokumente Luca\Code Projektes\Lazarus\Games_Projekte\Projekt Snake\api\test\&quot; &quot;-FUD:\Dokumente Luca\Code Projektes\Lazarus\Games_Projekte\Projekt Snake\api\test\lib\x86_64-win64\&quot; &quot;-FED:\Dokumente Luca\Code Projektes\Lazarus\Games_Projekte\Projekt Snake\api\test\&quot; &quot;-oD:\Dokumente Luca\Code Projektes\Lazarus\Games_Projekte\Projekt Snake\api\test\testpost.exe&quot; testpost.lpr"/>
+</CONFIG>
