@@ -1,17 +1,17 @@
 object Form2: TForm2
-  Left = -1659
+  Left = 1147
   Height = 457
-  Top = 200
+  Top = 443
   Width = 435
   Caption = 'Console Window'
   ClientHeight = 457
   ClientWidth = 435
   OnCreate = FormCreate
-  LCLVersion = '3.2.0.0'
+  LCLVersion = '3.4.0.0'
   object M_Console: TMemo
-    Left = 10
+    Left = 1944
     Height = 438
-    Top = 10
+    Top = 80
     Width = 414
     Lines.Strings = (
       'M_Console'

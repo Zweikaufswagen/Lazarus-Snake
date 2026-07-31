@@ -1,27 +1,29 @@
 object F_Window: TF_Window
-  Left = 1623
-  Height = 800
-  Top = 288
-  Width = 800
+  Left = 527
+  Height = 1081
+  Top = 20
+  Width = 1200
   Caption = 'F_Window'
-  ClientHeight = 800
-  ClientWidth = 800
+  ClientHeight = 1081
+  ClientWidth = 1200
   Color = clBlack
+  DesignTimePPI = 144
   Font.Color = clForm
+  LCLVersion = '4.8.0.0'
   OnClose = FormClose
   OnCreate = FormCreate
+  OnDestroy = FormDestroy
   OnKeyDown = FormKeyDown
-  LCLVersion = '3.4.0.0'
   object Btn_singleplayer: TButton
-    Left = 100
-    Height = 100
-    Top = 370
-    Width = 250
+    Left = 150
+    Height = 150
+    Top = 555
+    Width = 375
     Caption = 'Singleplayer'
     Color = clLime
     Font.CharSet = ANSI_CHARSET
     Font.Color = clLime
-    Font.Height = -27
+    Font.Height = -41
     Font.Name = 'Showcard Gothic'
     Font.Pitch = fpVariable
     Font.Quality = fqDraft
@@ -33,14 +35,14 @@ object F_Window: TF_Window
   end
   object P_gameover: TPanel
     Left = 0
-    Height = 100
-    Top = 370
-    Width = 800
+    Height = 150
+    Top = 555
+    Width = 1200
     BevelOuter = bvNone
     Caption = 'Game Over'
     Color = clRed
     Font.CharSet = ANSI_CHARSET
-    Font.Height = -21
+    Font.Height = -32
     Font.Name = 'Elephant'
     Font.Pitch = fpVariable
     Font.Quality = fqDraft
@@ -52,15 +54,15 @@ object F_Window: TF_Window
     Visible = False
   end
   object Btn_multiplayer: TButton
-    Left = 450
-    Height = 100
-    Top = 370
-    Width = 250
+    Left = 675
+    Height = 150
+    Top = 555
+    Width = 375
     Caption = 'Multiplayer'
     Color = clLime
     Font.CharSet = ANSI_CHARSET
     Font.Color = clLime
-    Font.Height = -27
+    Font.Height = -41
     Font.Name = 'Showcard Gothic'
     Font.Pitch = fpVariable
     Font.Quality = fqDraft
@@ -71,9 +73,9 @@ object F_Window: TF_Window
     OnClick = Btn_multiplayerClick
   end
   object I_apple: TImage
-    Left = 600
+    Left = 900
     Height = 40
-    Top = 80
+    Top = 120
     Width = 40
     Picture.Data = {
       1754506F727461626C654E6574776F726B477261706869636299020089504E47
@@ -5407,25 +5409,25 @@ object F_Window: TF_Window
   end
   object P_stats: TPanel
     Left = 0
-    Height = 40
+    Height = 60
     Top = 0
-    Width = 800
-    ClientHeight = 40
-    ClientWidth = 800
+    Width = 1200
+    ClientHeight = 60
+    ClientWidth = 1200
     Color = clGrayText
     ParentBackground = False
     ParentColor = False
     TabOrder = 3
     object L_length1: TLabel
-      Left = 16
-      Height = 32
+      Left = 24
+      Height = 48
       Top = 0
-      Width = 132
+      Width = 194
       Caption = 'P1 Länge: 1'
       Color = clForm
       Font.CharSet = ANSI_CHARSET
       Font.Color = clBlack
-      Font.Height = -24
+      Font.Height = -36
       Font.Pitch = fpVariable
       Font.Quality = fqDraft
       Font.Style = [fsBold]
@@ -5434,15 +5436,15 @@ object F_Window: TF_Window
       Visible = False
     end
     object L_length2: TLabel
-      Left = 192
-      Height = 32
+      Left = 288
+      Height = 48
       Top = 0
-      Width = 132
+      Width = 194
       Caption = 'P2 Länge: 1'
       Color = clForm
       Font.CharSet = ANSI_CHARSET
       Font.Color = clBlack
-      Font.Height = -24
+      Font.Height = -36
       Font.Pitch = fpVariable
       Font.Quality = fqDraft
       Font.Style = [fsBold]
@@ -5451,15 +5453,15 @@ object F_Window: TF_Window
       Visible = False
     end
     object L_length3: TLabel
-      Left = 392
-      Height = 32
+      Left = 588
+      Height = 48
       Top = 0
-      Width = 132
+      Width = 194
       Caption = 'P3 Länge: 1'
       Color = clForm
       Font.CharSet = ANSI_CHARSET
       Font.Color = clBlack
-      Font.Height = -24
+      Font.Height = -36
       Font.Pitch = fpVariable
       Font.Quality = fqDraft
       Font.Style = [fsBold]
@@ -5468,15 +5470,15 @@ object F_Window: TF_Window
       Visible = False
     end
     object L_length4: TLabel
-      Left = 576
-      Height = 32
+      Left = 864
+      Height = 48
       Top = 0
-      Width = 132
+      Width = 194
       Caption = 'P4 Länge: 1'
       Color = clForm
       Font.CharSet = ANSI_CHARSET
       Font.Color = clBlack
-      Font.Height = -24
+      Font.Height = -36
       Font.Pitch = fpVariable
       Font.Quality = fqDraft
       Font.Style = [fsBold]
@@ -5486,65 +5488,65 @@ object F_Window: TF_Window
     end
   end
   object Btn_restart: TButton
-    Left = 175
-    Height = 50
-    Top = 520
-    Width = 200
+    Left = 262
+    Height = 75
+    Top = 780
+    Width = 300
     Caption = 'Restart'
     TabOrder = 4
     Visible = False
     OnClick = Btn_restartClick
   end
   object Btn_close: TButton
-    Left = 425
-    Height = 50
-    Top = 520
-    Width = 200
+    Left = 638
+    Height = 75
+    Top = 780
+    Width = 300
     Caption = 'Close'
     TabOrder = 5
     Visible = False
     OnClick = Btn_closeClick
   end
   object Btn_2player: TButton
-    Left = 100
-    Height = 50
-    Top = 395
-    Width = 167
+    Left = 150
+    Height = 75
+    Top = 592
+    Width = 250
     Caption = '2 Spieler'
     TabOrder = 6
     Visible = False
     OnClick = Btn_2playerClick
   end
   object Btn_3player: TButton
-    Left = 317
-    Height = 50
-    Top = 395
-    Width = 167
+    Left = 476
+    Height = 75
+    Top = 592
+    Width = 250
     Caption = '3 Spieler'
     TabOrder = 7
     Visible = False
     OnClick = Btn_3playerClick
   end
   object Btn_4player: TButton
-    Left = 534
-    Height = 50
-    Top = 395
-    Width = 167
+    Left = 801
+    Height = 75
+    Top = 592
+    Width = 250
     Caption = '4 Spieler'
     TabOrder = 8
     Visible = False
     OnClick = Btn_4playerClick
   end
   object Btn_join: TButton
-    Left = 100
-    Height = 100
-    Top = 370
-    Width = 250
+    Left = 150
+    Height = 150
+    Top = 555
+    Width = 375
     Caption = 'Join'
     Color = clLime
     Font.CharSet = ANSI_CHARSET
     Font.Color = clLime
-    Font.Height = -27
+    Font.Height = -41
     Font.Name = 'Showcard Gothic'
     Font.Pitch = fpVariable
     Font.Quality = fqDraft
@@ -5555,15 +5557,15 @@ object F_Window: TF_Window
     OnClick = Btn_joinClick
   end
   object Btn_host: TButton
-    Left = 450
-    Height = 100
-    Top = 370
-    Width = 250
+    Left = 675
+    Height = 150
+    Top = 555
+    Width = 375
     Caption = 'Host'
     Color = clLime
     Font.CharSet = ANSI_CHARSET
     Font.Color = clLime
-    Font.Height = -27
+    Font.Height = -41
     Font.Name = 'Showcard Gothic'
     Font.Pitch = fpVariable
     Font.Quality = fqDraft
@@ -5574,22 +5576,23 @@ object F_Window: TF_Window
     OnClick = Btn_hostClick
   end
   object Edt_ipinput: TEdit
-    Left = 250
-    Height = 23
-    Top = 320
-    Width = 300
+    Left = 375
+    Height = 33
+    Top = 480
+    Width = 450
     Color = clWhite
     Font.Color = clBlack
     ParentFont = False
     TabOrder = 11
+    Text = '192.168.178.192'
     Visible = False
     OnKeyDown = Edt_ipinputKeyDown
   end
   object L_ipadresse: TLabel
-    Left = 250
-    Height = 15
-    Top = 296
-    Width = 57
+    Left = 375
+    Height = 25
+    Top = 444
+    Width = 87
     Caption = 'IP Adresse:'
     Color = clWhite
     Font.Color = clWhite
@@ -5598,20 +5601,21 @@ object F_Window: TF_Window
     Visible = False
   end
   object Edt_portinput: TEdit
-    Left = 250
-    Height = 23
-    Top = 384
-    Width = 300
+    Left = 375
+    Height = 33
+    Top = 576
+    Width = 450
     Font.Color = clBlack
     ParentFont = False
     TabOrder = 12
+    Text = '5050'
     Visible = False
   end
   object L_portinput: TLabel
-    Left = 250
-    Height = 15
-    Top = 360
-    Width = 25
+    Left = 375
+    Height = 25
+    Top = 540
+    Width = 36
     Caption = 'Port:'
     Visible = False
     WordWrap = True
@@ -5620,7 +5624,7 @@ object F_Window: TF_Window
     Enabled = False
     Interval = 144
     OnTimer = T_gameLoopTimer
-    Left = 736
-    Top = 8
+    Left = 1104
+    Top = 12
   end
 end
