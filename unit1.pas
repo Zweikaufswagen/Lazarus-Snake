@@ -45,7 +45,7 @@ unit Unit1;
 {      Spieler gevotet haben (Host eingeschlossen, Gewinner ueber seinen       }
 {      Button). Disconnect senkt die noetige Stimmenzahl. Server zaehlt,       }
 {      broadcastet VOTES:<v>:<n> und startet bei v=n per RESET neu.            }
-{    - Disconnect: Snake bleibt stehen, verliert Koerper, Reconnect bei 0 (6)  }
+{    - Disconnect: Snake BLEIBT STEHEN (User-Vorgabe v7, s. v7-Block unten)    }
 {    - Neue Controls (Winner-Label, Zuschauen/Disconnect/Neustart-Buttons,     }
 {      Vote-Label) werden zur LAUFZEIT in FormCreate erzeugt -> keine          }
 {      .lfm-Aenderung noetig.                                                  }
@@ -89,12 +89,61 @@ unit Unit1;
 {  Text ab (festes Width 120). Zusaetzlich werden die Button-Zeilen beim       }
 {  Anzeigen per CenterVisibleRow aus den SICHTBAREN Controls zentriert         }
 {  (beim Gewinner steht Disconnect allein in Zeile 1 -> jetzt mittig).         }
+{                                                                              }
+{  v7 (Phase 6 + Latenz):                                                      }
+{    PHASE 6 (Roadmap, User-Entscheidungen):                                   }
+{    - 180°-Schutz serverseitig: Orchestrator verwirft Umkehr-Inputs gegen     }
+{      die State-Richtung (IsOppositeDir)                                      }
+{    - Ein Richtungswechsel pro Tick je Spieler (FInputAccepted, Reset nach    }
+{      jedem GameTick) - Analog zu next_gameTick im lokalen Spiel              }
+{    - Disconnect mitten im Spiel: Snake BLEIBT STEHEN (User-Vorgabe, kein     }
+{      DIE-Broadcast): UnregisterClient setzt die State-Richtung auf ' ' ->    }
+{      GameTick laesst sie stehen; Vote-Zahl passt sich an (v6)               }
+{    - Eigene Snake hervorgehoben: Rahmen ums Kopf-Panel (bsSingle) + eigenes  }
+{      Laengen-Label fett                                                      }
+{    - Redundanz-Filter: DIR == State-Richtung wird serverseitig verworfen     }
+{      (kein Broadcast-Spam mehr bei Tasten-Autorepeat)                        }
+{    LATENZ-FIXES:                                                             }
+{    - TCP_NODELAY auf Client- UND Server-Client-Sockets (Nagle aus: bis zu    }
+{      ~200 ms Pufferung pro Paket entfaellt -> Hauptursache Ruckler)          }
+{    - timeBeginPeriod(1) in FormCreate + Orchestrator-Sleep 10 -> 2 ms        }
+{      (Sleep/GetTickCount64 erst damit ms-genau, sonst ~15,6 ms Raster)       }
+{    - MP-Render-Timer 144 -> 33 ms (empfangene MOVEs sofort sichtbar)         }
+{    - Laenge+Payload in EINEM Puffer/Send statt 2 fpSend pro Nachricht        }
+{    - Broadcast: Socket-Snapshot, Senden ausserhalb FPlayerListLock;          }
+{      FNetSendLock serialisiert alle Sends (kein Protokoll-Interleaving)      }
+{    - Log-Bremse: kein Empfangs-Log pro DIR mehr; Console-Memo auf 500        }
+{      Zeilen begrenzt (BeginUpdate) - bremste den Hauptthread                 }
+{    BUGFIX: 'rigth' -> 'right' (SP-180°-Schutz war wirkungslos, 4 Stellen)    }
+{    Protokoll: unveraendert v3-kompatibel (keine neuen Messages).             }
+{                                                                              }
+{  v8 (Wartebildschirm + Weiterspielen, User):                                 }
+{    - L_waiting (zur Laufzeit erzeugt, zentriert, fett): zeigt in der Lobby   }
+{      'Warte auf Spieler: x/y verbunden' - Host ueber PendingCount (kein      }
+{      Socket!), Clients ueber den COUNT-Broadcast (SyncHandleCount)           }
+{    - Weiterspielen: Bei eindeutigem Gewinner (GAMEOVER:<idx>) darf dieser    }
+{      per Btn_continue weiterspielen (Bonus-Runde): CONTINUE (C->S) ->        }
+{      RequestContinue (nur der Gewinner, nur 1x) -> RESUME (S->alle) ->       }
+{      End-UI wird ueberall ausgeblendet, Zuschauer behalten Disconnect.       }
+{      Stirbt der Gewinner, endet die Runde mit GAMEOVER:<-1>; alle Toten      }
+{      bekommen die Death-UI (idempotent) zurueck -> normaler Neustart-Vote.   }
+{    - Robustheit: Fehlschlagender Connect loest jetzt PendingConnLost aus     }
+{      (Wartebildschirm 'Verbinde...' haengt nicht mehr ewig).                 }
+{    Protokoll v3.1: + RESUME (S->C), + CONTINUE (C->S).                       }
+{                                                                              }
+{  v8.1 (Review-Fixes):                                                        }
+{    - PendingCount wird IMMER konsumiert (Guard verhinderte das Loeschen ->   }
+{      Stale-Stand zeigte das Warte-Label nach Menue-Rueckkehr faelschlich)    }
+{    - Neustart-Vote waehrend der Fortsetzung gesperrt (FResumeActive): ein    }
+{      Disconnect konnte sonst per DoReset die laufende Bonus-Runde abbrechen. }
+{      Stimmen bleiben stehen und zaehlen nach dem finalen GAMEOVER weiter.    }
+{    - Replik setzt Active bei RESUME ebenfalls zurueck (GS_ResumeGame).       }
 {============================================================================}
 
 interface
 
 uses
-  Classes, SysUtils, Types, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls, LCLType, LCLIntf, Sockets, winsock, SyncObjs, Unit3;
+  Classes, SysUtils, Types, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls, LCLType, LCLIntf, Sockets, winsock, SyncObjs, MMSystem, Unit3;
 
 type
 
@@ -149,10 +198,13 @@ type
     Btn_revote: TButton;            // Neustart: Restart-Vote abgeben
     L_votes: TLabel;                // 'Neustart: x/y'
     L_winner: TLabel;               // Winner-Banner: volle Breite, gruen, schwarz
+    Btn_continue: TButton;          // v8: Weiterspielen (nur der Gewinner)
+    L_waiting: TLabel;              // v8: Wartebildschirm 'x/y verbunden'
     procedure LogFlushTimerTick(Sender: TObject);
     procedure Btn_spectateClick(Sender: TObject);
     procedure Btn_disconnectClick(Sender: TObject);
     procedure Btn_revoteClick(Sender: TObject);
+    procedure Btn_continueClick(Sender: TObject);   // v8: Weiterspielen
     procedure ResetToMenuUI;        // Panels aufraeumen + Startauswahl zeigen
   public
 
@@ -234,6 +286,15 @@ type
       FRestartVotes: array[0..3] of Boolean;  // Restart-Votes je Index (v6)
       FVoteDirty: Boolean;               // Execute: neu zaehlen + VOTES senden
       FVoteLock: TCriticalSection;       // AddVote laeuft aus fremden Threads
+      { v7 (Phase 6): ein Richtungswechsel pro Tick je Spieler (Reset im Tick) }
+      FInputAccepted: array[0..3] of Boolean;
+      { v7: serialisiert ALLE Socket-Sends (Broadcast sendet jetzt ausserhalb  }
+      { FPlayerListLock -> ohne diesen Lock koennten sich Sends vermischen)    }
+      FNetSendLock: TCriticalSection;
+      { v8: Fortsetzung nach GAMEOVER (Weiterspielen des Gewinners) }
+      FResumePossible: LongInt;          // 1 = darf fortsetzen (InterLocked)
+      FResumeActive: LongInt;            // v8.1: 1 = Fortsetzung laeuft (Vote gesperrt)
+      FWinnerIdx: Integer;               // letzter eindeutiger Gewinner (-1=keiner)
 
       { Protokoll-Helfer: sendet Länge (SizeInt) + Payload }
       procedure SendMessageToSocket(Socket: LongInt; const Msg: string);
@@ -269,6 +330,8 @@ type
       procedure AddInput(PlayerIndex: Integer; const Direction: string);
       { Wird von THandleClientThread (RESTART) UND vom Host (Btn_revote) aufgerufen }
       procedure AddVote(PlayerIndex: Integer);
+      { v8: Weiterspielen-Request (Btn_continue / CONTINUE) - nur der Gewinner }
+      procedure RequestContinue(PlayerIndex: Integer);
 
       function GetPlayerCount: Integer;       // nur Remote-Clients
       function GetTotalPlayerCount: Integer;  // Remote + 1 (Host)
@@ -336,6 +399,8 @@ type
       procedure SyncHandleGameOver;       // v6: Gewinner-UI im Hauptthread
       procedure SyncHandleVotes;          // v6: Vote-Label im Hauptthread
       procedure SyncHandleReset;          // v6: neue Runde im Hauptthread
+      procedure SyncHandleCount;          // v8: Wartebildschirm (Lobby-Stand)
+      procedure SyncHandleResume;         // v8: Gewinner spielt weiter
 
     protected
       procedure Execute; override;
@@ -388,6 +453,7 @@ var
   my_voted: Boolean;                       // true = eigener Restart-Vote abgegeben
   mp_mode: Integer;                        // aktueller PlayerMode (fuer RESET)
   render_alive: array[0..3] of Boolean;    // Renderer: alive->dead Transition
+  last_winner: Integer;                // v8: letzter GAMEOVER-Gewinner (-1 = keiner)
 
   // v6 (Phase 5): Wand-Grenzen fuer den serverseitigen Check = exakt die
   // Werte des lokalen Wand-Checks; einmalig in FormCreate berechnet, damit
@@ -406,6 +472,8 @@ var
   procedure ShowDeathUI;                         // v6: eigene Snake gestorben
   procedure ShowGameOverUI(WinnerIdx: Integer);  // v6: Gewinner-Anzeige
   procedure ResetMPGameUI(Mode: Integer);        // v6: MP-Runde neu aufbauen
+  procedure ShowWaiting(const Txt: string);        // v8: Wartebildschirm (Lobby)
+  procedure HideEndgameUI(Spectator: Boolean);     // v8: End-UI aus (RESUME)
 
 const
      HEADER = 64; //<------- Anzahl der Bytes von der ersten nachricht die der Server von einem Client empfängt
@@ -425,8 +493,15 @@ const
      MSG_RESET    = 'RESET';
      MSG_VOTES    = 'VOTES:';      // Server -> alle: '<voted>:<needed>' (Restart-Vote)
      MSG_RESTART  = 'RESTART';     // Client -> Server: eigene Restart-Stimme
+     MSG_RESUME   = 'RESUME';    // v8: Server -> alle: Gewinner spielt weiter
+     MSG_CONTINUE = 'CONTINUE';  // v8: Client -> Server: Weiterspielen-Request
 
      GAME_TICK_MS = 144;   // Server-Tickrate = T_gameLoop.Interval (Vorgabe User)
+
+     { === v7: Latenz-Fixes === }
+     MP_RENDER_MS   = 33;    // Render-Intervall im MP (Anzeige folgt State schneller)
+     OPT_IPPROTO_TCP = 6;    // IPPROTO_TCP (robust gegen Unit-Unterschiede)
+     OPT_TCP_NODELAY = 1;    // TCP_NODELAY (Nagle-Algorithmus aus)
 
 implementation
 
@@ -443,6 +518,8 @@ var
   PendingGameReset: LongInt = 0;   // >0 = Host baut die Runde neu auf (RESET)
   PendingVotes: LongInt = 0;       // >0 = voted*16 + needed + 1 (Vote-Stand Host)
   PendingConnLost: LongInt = 0;    // >0 = Client hat die Server-Verbindung verloren
+  PendingCount: LongInt = 0;       // v8: >0 = x*16+y+1 (Lobby-Stand fuer Host)
+  PendingResume: LongInt = 0;      // v8: >0 = Gewinner spielt weiter (Host-UI)
 
 procedure ThreadLog(const Msg: string);
 begin
@@ -478,7 +555,19 @@ begin
   if Msgs <> nil then
   try
     if Assigned(Form2) and Assigned(Form2.M_Console) then
-      Form2.M_Console.Lines.AddStrings(Msgs);
+    begin
+      // v7 (Latenz): Memo NICHT unbegrenzt wachsen lassen - jedes AddStrings
+      // zeichnet das ganze Memo neu und bremst den Hauptthread nach wenigen
+      // Minuten spuerbar. Auf die letzten 500 Zeilen begrenzen, ein Update.
+      Form2.M_Console.Lines.BeginUpdate;
+      try
+        Form2.M_Console.Lines.AddStrings(Msgs);
+        while Form2.M_Console.Lines.Count > 500 do
+          Form2.M_Console.Lines.Delete(0);
+      finally
+        Form2.M_Console.Lines.EndUpdate;
+      end;
+    end;
   finally
     Msgs.Free;
   end;
@@ -550,6 +639,54 @@ begin
   finally
     GameStateLock.Leave;
   end;
+end;
+
+{ v7 (Phase 6): aktuelle State-Richtung einer Snake (fuer 180°-Schutz/Filter). }
+function GS_GetDirection(idx: Integer): string;
+begin
+  Result := ' ';
+  if (idx < 0) or (idx > 3) then Exit;
+  if not Assigned(GameStateLock) then Exit;
+  GameStateLock.Enter;
+  try
+    Result := GameState.Snakes[idx].Direction;
+  finally
+    GameStateLock.Leave;
+  end;
+end;
+
+{ v7: Spiel aktiv? (statt bisherigem ungelocktem Feldzugriff in Execute) }
+function GS_IsActive: Boolean;
+begin
+  Result := False;
+  if not Assigned(GameStateLock) then Exit;
+  GameStateLock.Enter;
+  try
+    Result := GameState.Active;
+  finally
+    GameStateLock.Leave;
+  end;
+end;
+
+{ v8: Fortsetzung nach GAMEOVER (Weiterspielen) - Tick wieder aktivieren. }
+procedure GS_ResumeGame;
+begin
+  if not Assigned(GameStateLock) then Exit;
+  GameStateLock.Enter;
+  try
+    GameState.Active := True;
+  finally
+    GameStateLock.Leave;
+  end;
+end;
+
+{ v7 (Phase 6): true, wenn NewDir die exakte Umkehr von CurDir waere. }
+function IsOppositeDir(const CurDir, NewDir: string): Boolean;
+begin
+  Result := ((CurDir = 'up')    and (NewDir = 'down'))  or
+            ((CurDir = 'down')  and (NewDir = 'up'))    or
+            ((CurDir = 'left')  and (NewDir = 'right')) or
+            ((CurDir = 'right') and (NewDir = 'left'));
 end;
 
 procedure GS_SetApple(X, Y: Integer);
@@ -946,6 +1083,11 @@ begin
   FVoteLock := TCriticalSection.Create;
   FillChar(FRestartVotes, SizeOf(FRestartVotes), 0);
   FVoteDirty := False;
+  FNetSendLock := TCriticalSection.Create;        // v7
+  FillChar(FInputAccepted, SizeOf(FInputAccepted), 0);  // v7 (Phase 6)
+  FResumePossible := 0;                       // v8
+  FResumeActive := 0;                         // v8.1
+  FWinnerIdx := -1;                           // v8
 
   Randomize;                     // fuer SpawnApple (serverseitige Apfel-Position)
 
@@ -976,39 +1118,62 @@ begin
   FPlayerListLock.Free;
   FInputQueue.Free;
   FVoteLock.Free;
+  FNetSendLock.Free;      // v7
   inherited Destroy;
 end;
 
 procedure TOrchestratorThread.SendMessageToSocket(Socket: LongInt; const Msg: string);
 var
   Len: SizeInt;
+  Buf: TBytes;
 begin
+  // v7 (Latenz): Laenge + Payload in EINEM Puffer -> ein einziges Send/Paket
+  // (vorher 2 fpSend pro Nachricht = doppelte Paket- und Syscall-Zahl).
   Len := Length(Msg);
-
-  // 1. Länge senden (gleiches Protokoll wie Client!)
-  if not SendExactly(Socket, @Len, SizeOf(Len)) then Exit;
-
-  // 2. Payload senden
+  SetLength(Buf, SizeOf(Len) + Len);
+  Move(Len, Buf[0], SizeOf(Len));
   if Len > 0 then
-    SendExactly(Socket, PChar(Msg), Len);
+    Move(Msg[1], Buf[SizeOf(Len)], Len);
+
+  // v7: Send komplett serialisieren. Broadcast sendet jetzt ausserhalb des
+  // FPlayerListLock (Socket-Snapshot), und RegisterClient sendet die
+  // WelcomeMsg aus dem Server-Thread - ohne FNetSendLock koennten sich zwei
+  // Sends auf demselben Socket byteweise vermischen (= Protokoll-Bruch).
+  FNetSendLock.Enter;
+  try
+    SendExactly(Socket, @Buf[0], Length(Buf));
+  finally
+    FNetSendLock.Leave;
+  end;
 end;
 
 procedure TOrchestratorThread.Broadcast(const Msg: string);
 var
   i: Integer;
   PInfo: PPlayerInfo;
+  Socks: array of LongInt;
 begin
+  // v7 (Latenz): Sockets nur unter Lock KOPIEREN, Lock sofort freigeben,
+  // DANN senden. fpSend kann blockieren - bisher blockierte das den
+  // FPlayerListLock (und damit RegisterClient/UnregisterClient/VoteStatus).
+  SetLength(Socks, 0);
   FPlayerListLock.Enter;
   try
     for i := 0 to FPlayerList.Count - 1 do
     begin
       PInfo := PPlayerInfo(FPlayerList[i]);
       if PInfo^.Active then
-        SendMessageToSocket(PInfo^.Socket, Msg);
+      begin
+        SetLength(Socks, Length(Socks) + 1);
+        Socks[High(Socks)] := PInfo^.Socket;
+      end;
     end;
   finally
     FPlayerListLock.Leave;
   end;
+
+  for i := 0 to High(Socks) do
+    SendMessageToSocket(Socks[i], Msg);
 end;
 
 { === Protokoll v3: Broadcast-Helfer ====================================== }
@@ -1112,12 +1277,45 @@ begin
     FVoteLock.Leave;
   end;
 
+  // v7 (Phase 6): Rest-Inputs/Wechsel-Flags der alten Runde verwerfen -
+  // sonst ist der erste Wechsel der neuen Runde evtl. blockiert.
+  FInputQueue.Clear;
+  FillChar(FInputAccepted, SizeOf(FInputAccepted), 0);
+  FLastTick := GetTickCount64;
+  InterLockedExchange(FResumePossible, 0);   // v8: neue Runde -> keine Fortsetzung
+  InterLockedExchange(FResumeActive, 0);     // v8.1
+
   // Neue Runde im Server-Original: Spawns, Laenge 1, Richtung ' ', Active
   GameStateInit(FMaxPlayers);
   Broadcast(MSG_RESET);        // Clients: Replik + UI neu aufbauen
   SpawnApple;                  // neuer Apfel (GS_SetApple + BroadcastApple)
   InterLockedExchange(PendingGameReset, 1);   // Host-UI (kein Socket!)
   ThreadLog('[Orchestrator] Alle bereit - neue Runde startet!');
+end;
+
+{ === v8: Weiterspielen nach gewonnener Runde (User-Vorgabe) ================= }
+{ Nur der Gewinner darf fortsetzen, nur einmal (InterLockedCompareExchange).  }
+{ Der Server oeffnet den Tick wieder (GS_ResumeGame) und sagt allen per        }
+{ RESUME Bescheid -> die Clients blenden ihre End-UI aus und schauen zu.       }
+{ Stirbt der Gewinner, endet die Runde mit GAMEOVER:<-1> (AliveCount = 0 im    }
+{ Tick) -> alle Toten bekommen die Death-UI zurueck -> normaler Vote.          }
+procedure TOrchestratorThread.RequestContinue(PlayerIndex: Integer);
+begin
+  if (PlayerIndex < 0) or (PlayerIndex > 3) then Exit;
+  if PlayerIndex <> FWinnerIdx then Exit;                      // nur Gewinner
+  if InterLockedCompareExchange(FResumePossible, 0, 1) <> 1 then Exit; // nur 1x
+
+  // v8.1 (Fix): Fortsetzung laeuft -> Neustart-Vote ist gesperrt, bis das
+  // FINALE GAMEOVER kommt (sonst koennte ein Disconnect die laufende
+  // Bonus-Runde per DoReset abbrechen).
+  InterLockedExchange(FResumeActive, 1);
+
+  GS_ResumeGame;                 // Tick laeuft wieder (einzige lebende Snake)
+  FLastTick := GetTickCount64;
+  Broadcast(MSG_RESUME);         // Clients: End-UI ausblenden, zuschauen
+  InterLockedExchange(PendingResume, 1);   // Host-UI (kein Socket!)
+  ThreadLog('[Orchestrator] Spieler ' + IntToStr(PlayerIndex + 1) +
+            ' spielt weiter - alle anderen schauen zu.');
 end;
 
 procedure TOrchestratorThread.RegisterClient(Socket: LongInt; const ClientIP: string; out PlayerIndex: Integer);
@@ -1166,12 +1364,23 @@ begin
 
   // Allen aktuellen Lobby-Stand mitteilen: "x/y Spieler"
   Broadcast('COUNT:' + IntToStr(GetTotalPlayerCount) + ':' + IntToStr(FMaxPlayers));
+  // v8: Wartebildschirm des Hosts (der hat keinen Socket -> Pending-Flag)
+  InterLockedExchange(PendingCount, GetTotalPlayerCount * 16 + FMaxPlayers + 1);
 
   // Lobby voll -> State initialisieren + START an alle + Host lokal starten
   if LobbyFull then
   begin
     // Server-seitigen GameState aufbauen (Spawns, Laenge 1, Richtung ' ')
     GameStateInit(FMaxPlayers);
+
+    // v7 (Phase 6): Rest-Inputs/Wechsel-Flags verwerfen (defensiv) und die
+    // Tick-Uhr neu stellen - sonst waere der erste Wechsel blockiert bzw.
+    // der erste Tick der Runde kaeme sofort.
+    FInputQueue.Clear;
+    FillChar(FInputAccepted, SizeOf(FInputAccepted), 0);
+    FLastTick := GetTickCount64;
+    InterLockedExchange(FResumePossible, 0);   // v8: neue Runde -> keine Fortsetzung
+    InterLockedExchange(FResumeActive, 0);     // v8.1
 
     // v6: Restart-Votes zuruecksetzen + initialen Stand (0/n) broadcasten
     FVoteLock.Enter;
@@ -1196,9 +1405,10 @@ end;
 
 procedure TOrchestratorThread.UnregisterClient(Socket: LongInt);
 var
-  i: Integer;
+  i, idx: Integer;
   PInfo: PPlayerInfo;
 begin
+  idx := -1;
   FPlayerListLock.Enter;
   try
     for i := 0 to FPlayerList.Count - 1 do
@@ -1207,6 +1417,7 @@ begin
       if PInfo^.Socket = Socket then
       begin
         PInfo^.Active := False;
+        idx := PInfo^.PlayerIndex;
         ThreadLog('[Orchestrator] Spieler ' + IntToStr(PInfo^.PlayerIndex) +
                   ' disconnected.');
         Break;
@@ -1215,6 +1426,12 @@ begin
   finally
     FPlayerListLock.Leave;
   end;
+
+  // v7 (Phase 6, User): Disconnect -> Snake BLEIBT STEHEN (kein DIE-Broadcast).
+  // Richtung auf ' ' setzen: GameTick ueberspringt die Snake ab sofort
+  // (Dir-' '-Continue) - sie bleibt als lebendes, stehendes Hindernis liegen.
+  if idx >= 0 then
+    GS_SetDirection(idx, ' ');
 
   // v6: Disconnect aendert die noetige Restart-Stimmenzahl -> neu zaehlen
   FVoteLock.Enter;
@@ -1225,6 +1442,8 @@ begin
   end;
 
   Broadcast('COUNT:' + IntToStr(GetTotalPlayerCount) + ':' + IntToStr(FMaxPlayers));
+  // v8: Wartebildschirm des Hosts aktualisieren (kein Socket -> Pending-Flag)
+  InterLockedExchange(PendingCount, GetTotalPlayerCount * 16 + FMaxPlayers + 1);
 end;
 
 procedure TOrchestratorThread.AddInput(PlayerIndex: Integer; const Direction: string);
@@ -1389,6 +1608,17 @@ begin
   begin
     Winner := GS_FirstAliveSnake;   // -1 = alle tot
     GameStateStop;                  // keine weiteren Ticks (Reset startet neu)
+    // v8: Bei EINDEUTIGEM Gewinner darf dieser weiterspielen (Bonus-Runde) -
+    // die Fortsetzung merken; RequestContinue nimmt sie an (nur 1x).
+    if Winner >= 0 then
+    begin
+      FWinnerIdx := Winner;
+      InterLockedExchange(FResumePossible, 1);
+    end
+    else
+      InterLockedExchange(FResumePossible, 0);
+    // v8.1 (Fix): (finale) Runde zu Ende -> Vote-Sperre der Fortsetzung aufheben
+    InterLockedExchange(FResumeActive, 0);
     BroadcastGameOver(Winner);
     InterLockedExchange(PendingGameOver, Winner + 2);   // Host hat keinen Socket!
     if Winner >= 0 then
@@ -1404,6 +1634,7 @@ var
   BroadcastMsg: string;
   VoteDirty: Boolean;
   Voted, Needed: Integer;
+  CurDir: string;
 begin
   FLastTick := GetTickCount64;
 
@@ -1416,8 +1647,28 @@ begin
       if (InputMsg.Direction <> 'up') and (InputMsg.Direction <> 'down') and
          (InputMsg.Direction <> 'left') and (InputMsg.Direction <> 'right') then
         Continue;
+      if (InputMsg.PlayerIndex < 0) or (InputMsg.PlayerIndex > 3) then
+        Continue;
 
-      // TODO (Phase 6): 180°-Schutz serverseitig pruefen
+      // === v7 (Phase 6): Redundanz-Filter ==================================
+      // Gleiche Richtung wie im State -> nichts zu tun. Killt den Autorepeat-
+      // Spam (Windows feuert ~30 KeyDown/s bei gehaltener Taste) BEVOR er
+      // als DIR-Broadcast an alle Clients gehen wuerde. Zaehlt NICHT als
+      // Wechsel.
+      CurDir := GS_GetDirection(InputMsg.PlayerIndex);
+      if CurDir = InputMsg.Direction then Continue;
+
+      // === v7 (Phase 6): ein Richtungswechsel pro Tick =====================
+      // Analog zu next_gameTick im lokalen Spiel: nur der ERSTE Wechsel
+      // eines Spielers zwischen zwei Ticks zaehlt. Reset nach jedem GameTick.
+      if FInputAccepted[InputMsg.PlayerIndex] then Continue;
+
+      // === v7 (Phase 6): 180°-Schutz serverseitig ==========================
+      // Gegen die aktuell gefahrene State-Richtung pruefen: die exakte
+      // Umkehr wird verworfen (war im MP bisher komplett ungeschuetzt).
+      if IsOppositeDir(CurDir, InputMsg.Direction) then Continue;
+
+      FInputAccepted[InputMsg.PlayerIndex] := True;
 
       // === BROADCAST an alle Socket-Clients ===
       // Format: "DIR:<PlayerIndex>:<Direction>"
@@ -1442,18 +1693,26 @@ begin
     begin
       VoteStatus(Voted, Needed);
       BroadcastVotes(Voted, Needed);
-      if (Needed > 0) and (Voted >= Needed) then
+      // v8.1 (Fix): waehrend einer Fortsetzung (Weiterspielen) ist der
+      // Neustart gesperrt - die Stimmen bleiben stehen und zaehlen nach dem
+      // finalen GAMEOVER weiter.
+      if (Needed > 0) and (Voted >= Needed) and (FResumeActive = 0) then
         DoReset;
     end;
 
     // === GAME-TICK (alle 144 ms, nur wenn Spiel aktiv) ===
-    if GameState.Active and (GetTickCount64 - FLastTick >= GAME_TICK_MS) then
+    if GS_IsActive and (GetTickCount64 - FLastTick >= GAME_TICK_MS) then
     begin
       FLastTick := GetTickCount64;
       GameTick;   // Phase 3/4/5 aktiv
+      // v7 (Phase 6): Wechsel-Fenster neu oeffnen -> bis zum naechsten Tick
+      // darf jeder Spieler wieder EINEN Richtungswechsel setzen.
+      FillChar(FInputAccepted, SizeOf(FInputAccepted), 0);
     end;
 
-    Sleep(10);  // Input-Tickrate ~100 Hz (Game-Tick ist separat: 144 ms)
+    // v7 (Latenz): 10 -> 2 ms. Mit timeBeginPeriod(1) (FormCreate) ist Sleep
+    // endlich ms-genau: Inputs werden in ~2 ms statt bis zu ~15 ms verarbeitet.
+    Sleep(2);  // (Game-Tick ist separat: 144 ms)
   end;
 end;
 
@@ -1533,6 +1792,8 @@ end;
 {--------------------------------------------------------------------}
 
 constructor TClientThread.Create(CreateSuspended : boolean; ip: string; port: integer);
+var
+  NoDelay: LongInt;
 begin
   inherited Create(True);          // IMMER suspended anlegen!
 
@@ -1568,6 +1829,10 @@ begin
        end;
        self.FClientSocket := fpSocket(AF_INET, SOCK_STREAM, 0);
        ThreadLog('Client-Socket wurde erstellt');
+       // v7 (Latenz): Nagle aus -> eigene DIR-Inputs gehen sofort raus
+       NoDelay := 1;
+       fpSetSockOpt(self.FClientSocket, OPT_IPPROTO_TCP, OPT_TCP_NODELAY,
+                    @NoDelay, SizeOf(NoDelay));
   end
   else
   begin
@@ -1590,15 +1855,20 @@ end;
 procedure TClientThread.SendMessage(const Msg: string);
 var
   Len: SizeInt;
+  Buf: TBytes;
 begin
   if FClientSocket = INVALID_SOCKET then Exit;
 
+  // v7 (Latenz): Laenge + Payload in EINEM Puffer -> ein Send/Paket.
+  Len := Length(Msg);
+  SetLength(Buf, SizeOf(Len) + Len);
+  Move(Len, Buf[0], SizeOf(Len));
+  if Len > 0 then
+    Move(Msg[1], Buf[SizeOf(Len)], Len);
+
   FSendLock.Enter;
   try
-    Len := Length(Msg);
-    if not SendExactly(FClientSocket, @Len, SizeOf(Len)) then Exit;
-    if Len > 0 then
-      SendExactly(FClientSocket, PChar(Msg), Len);
+    SendExactly(FClientSocket, @Buf[0], Length(Buf));
   finally
     FSendLock.Leave;
   end;
@@ -1653,6 +1923,9 @@ begin
   else if Pos(MSG_COUNT, Msg) = 1 then
   begin
     ThreadLog('Lobby: ' + Copy(Msg, 7, MaxInt) + ' Spieler verbunden.');
+    // v8: Wartebildschirm aktualisieren (x/y verbunden)
+    FPendingMsg := Msg;
+    Synchronize(@SyncHandleCount);
   end
 
   { === Protokoll v3: State-Replik fuettern (kein GUI noetig -> kein Sync) = }
@@ -1740,6 +2013,12 @@ begin
     // RESET: alle haben fuer Neustart gestimmt -> neue Runde aufbauen
     FPendingMsg := Msg;
     Synchronize(@SyncHandleReset);      // GUI/Hauptthread
+  end
+  else if Msg = MSG_RESUME then
+  begin
+    // v8: Gewinner spielt weiter -> End-UI ausblenden, zuschauen
+    FPendingMsg := Msg;
+    Synchronize(@SyncHandleResume);     // GUI/Hauptthread
   end;
 end;
 
@@ -1794,6 +2073,12 @@ procedure TClientThread.SyncHandleGameOver;
 begin
   // FPendingMsg = '<winnerIdx>'  (laeuft im Hauptthread!)
   ShowGameOverUI(StrToIntDef(FPendingMsg, -1));
+  // v8: eigene Snake tot -> Death-UI sicherstellen (idempotent). Deckt ab:
+  // Zuschauer nach RESUME (UI war ausgeblendet) oder Gewinner disconnected
+  // (dann sieht niemand das Banner -> alle brauchen die Vote-UI).
+  if (MyPlayerIndex >= 0) and (MyPlayerIndex <= 3) and
+     (not render_alive[MyPlayerIndex]) then
+    ShowDeathUI;
 end;
 
 procedure TClientThread.SyncHandleVotes;
@@ -1817,6 +2102,30 @@ begin
   GameStateInit(mp_mode);
   ResetMPGameUI(mp_mode);
   ThreadLog('Alle bereit - neue Runde gestartet!');
+end;
+
+procedure TClientThread.SyncHandleCount;
+var
+  rest: string;
+  p, x, y: Integer;
+begin
+  // FPendingMsg = 'COUNT:<x>:<y>'  (laeuft im Hauptthread!)
+  if game_started then Exit;      // nach START kein Wartebildschirm mehr
+  rest := Copy(FPendingMsg, 7, MaxInt);
+  p := Pos(':', rest);
+  if p = 0 then Exit;
+  x := StrToIntDef(Copy(rest, 1, p - 1), 0);
+  y := StrToIntDef(Copy(rest, p + 1, MaxInt), 0);
+  ShowWaiting('Warte auf Spieler: ' + IntToStr(x) + '/' + IntToStr(y) + ' verbunden');
+end;
+
+procedure TClientThread.SyncHandleResume;
+begin
+  // RESUME: Gewinner spielt weiter (laeuft im Hauptthread!)
+  // Zuschauer (nicht der Gewinner) behalten den Disconnect-Button.
+  GS_ResumeGame;   // v8.1: Replik-Konsistenz (Active wieder True)
+  HideEndgameUI(MyPlayerIndex <> last_winner);
+  ThreadLog('Der Gewinner spielt weiter - Zuschauen!');
 end;
 
 { Apfel neu wuerfeln - NUR noch lokaler Modus (MP: SpawnApple im Orchestrator) }
@@ -1906,6 +2215,9 @@ begin
           snakes[i].height:=cell_size;
           snakes[i].BevelOuter:=bvNone;
           snakes[i].color:=colors[i];;
+          // v7 (Phase 6, User): eigene Snake hervorheben - Rahmen ums Panel
+          if multiplayer_active and (i = MyPlayerIndex) then
+            snakes[i].BorderStyle := bsSingle;
 
      //-----body length reset--//
           setLength(bodys[i],0);
@@ -1942,10 +2254,32 @@ begin
           end;
      end;
 
+     // v7 (Phase 6, User): eigenes Laengen-Label fett (Rest: normal)
+     F_Window.L_length1.Font.Style := [];
+     F_Window.L_length2.Font.Style := [];
+     F_Window.L_length3.Font.Style := [];
+     F_Window.L_length4.Font.Style := [];
+     if multiplayer_active then
+       case MyPlayerIndex of
+         0: F_Window.L_length1.Font.Style := [fsBold];
+         1: F_Window.L_length2.Font.Style := [fsBold];
+         2: F_Window.L_length3.Font.Style := [fsBold];
+         3: F_Window.L_length4.Font.Style := [fsBold];
+       end;
+
+     // v7 (Latenz): Im MP rendert der Timer nur noch den State -> haeufiger
+     // rendern (33 ms), damit empfangene MOVEs sofort sichtbar werden statt
+     // bis zu 144 ms zu warten. SP bleibt bei 144 ms (= Spielgeschwindigkeit).
+     if multiplayer_active then
+       F_Window.T_gameLoop.Interval := MP_RENDER_MS
+     else
+       F_Window.T_gameLoop.Interval := GAME_TICK_MS;
+
      //-----create apple-----//
      if not multiplayer_active then
         generate_apple;   // NUR lokal! MP: Server wuerfelt (SpawnApple -> APPLE -> State)
      F_Window.I_apple.Visible:=true;
+     F_Window.L_waiting.Visible := false;   // v8: Wartebildschirm aus
      F_Window.T_gameLoop.Enabled:=true;
 end;
 
@@ -2006,6 +2340,33 @@ begin
     end;
 end;
 
+{ === v8: Wartebildschirm (Lobby) =========================================== }
+{ Zentriertes Label. Caption setzen + bei jeder Anzeige NEU zentrieren        }
+{ (AutoSize-Breite aendert sich mit dem Text). Nur Hauptthread!               }
+procedure ShowWaiting(const Txt: string);
+begin
+  F_Window.L_waiting.Caption := Txt;
+  F_Window.L_waiting.Left := (F_Window.ClientWidth - F_Window.L_waiting.Width) div 2;
+  F_Window.L_waiting.Top := (F_Window.ClientHeight - F_Window.L_waiting.Height) div 2;
+  F_Window.L_waiting.Visible := true;
+end;
+
+{ === v8: End-UI ausblenden, wenn der Gewinner weiterspielt (RESUME) ========= }
+{ Spectator = true -> Zuschauer behalten den Disconnect-Button (zentriert).   }
+procedure HideEndgameUI(Spectator: Boolean);
+begin
+  F_Window.P_gameover.Visible := false;
+  F_Window.L_winner.Visible := false;
+  F_Window.Btn_spectate.Visible := false;
+  F_Window.Btn_revote.Visible := false;
+  F_Window.L_votes.Visible := false;
+  F_Window.Btn_continue.Visible := false;
+  // Zuschauer koennen waehrend der Fortsetzung jederzeit raus
+  F_Window.Btn_disconnect.Visible := Spectator;
+  if Spectator then
+    CenterVisibleRow([F_Window.Btn_disconnect]);
+end;
+
 procedure ShowDeathUI;
 begin
   // Wird vom Renderer ausgeloest (alive->dead Transition der EIGENEN Snake),
@@ -2023,6 +2384,7 @@ end;
 
 procedure ShowGameOverUI(WinnerIdx: Integer);
 begin
+  last_winner := WinnerIdx;   // v8: fuer RESUME (wer darf weiterspielen?)
   // Gewinner-Anzeige NUR auf der Gewinner-Instanz; Tote haben ihre Death-UI
   // bereits beim Sterben bekommen. WinnerIdx = -1 (alle tot) -> keine
   // Gewinner-Anzeige (dann hat ohnehin jeder die Death-UI).
@@ -2034,8 +2396,9 @@ begin
       F_Window.Btn_revote.Visible := true;
     F_Window.L_votes.Visible := true;
     F_Window.Btn_disconnect.Visible := true;
-    // v6.2: Disconnect ist hier der einzige Button in Zeile 1 -> mittig
-    CenterVisibleRow([F_Window.Btn_disconnect]);
+    F_Window.Btn_continue.Visible := true;   // v8: Weiterspielen (User)
+    // v6.2/v8: Zeilen aus den sichtbaren Controls mittig zentrieren
+    CenterVisibleRow([F_Window.Btn_disconnect, F_Window.Btn_continue]);
     CenterVisibleRow([F_Window.Btn_revote, F_Window.L_votes]);
   end;
 end;
@@ -2063,6 +2426,8 @@ begin
   F_Window.Btn_disconnect.Visible := false;
   F_Window.Btn_revote.Visible := false;
   F_Window.L_votes.Visible := false;
+  F_Window.Btn_continue.Visible := false;   // v8
+  last_winner := -1;                        // v8
   my_voted := false;
 
   // 3) Neue Runde aufbauen: StartGame erstellt die Head-Panels neu, setzt
@@ -2136,7 +2501,7 @@ begin
                  next_gameTick:=false;
             end;
 
-            if (Key=VK_A) and (direction[0]<>'rigth') and (next_gameTick=true) then
+            if (Key=VK_A) and (direction[0]<>'right') and (next_gameTick=true) then
             begin
                  direction[0]:='left';
                  next_gameTick:=false;
@@ -2163,7 +2528,7 @@ begin
                  next_gameTick:=false;
             end;
 
-            if (Key=VK_LEFT) and (direction[1]<>'rigth') and (next_gameTick=true) then
+            if (Key=VK_LEFT) and (direction[1]<>'right') and (next_gameTick=true) then
             begin
                  direction[1]:='left';
                  next_gameTick:=false;
@@ -2191,7 +2556,7 @@ begin
                  next_gameTick:=false;
             end;
 
-            if (Key=VK_NUMPAD1) and (direction[2]<>'rigth') and (next_gameTick=true) then
+            if (Key=VK_NUMPAD1) and (direction[2]<>'right') and (next_gameTick=true) then
             begin
                  direction[2]:='left';
                  next_gameTick:=false;
@@ -2219,7 +2584,7 @@ begin
                  next_gameTick:=false;
             end;
 
-            if (Key=VK_J) and (direction[3]<>'rigth') and (next_gameTick=true) then
+            if (Key=VK_J) and (direction[3]<>'right') and (next_gameTick=true) then
             begin
                  direction[3]:='left';
                  next_gameTick:=false;
@@ -2551,6 +2916,7 @@ var
     ClientAddrLen: LongInt;
     HandleClientThread: THandleClientThread;
     PlayerIndex: Integer;
+    NoDelay: LongInt;
 begin
     // Server-Thread selbst registrieren
     IncThreadCount;
@@ -2579,6 +2945,12 @@ begin
             else
             begin
                  ThreadLog('Verbindung von ' + NetAddrToStr(ClientAddress.sin_addr) + ' akzeptiert.');
+
+                 // v7 (Latenz): Nagle aus -> kleine MOVE-Pakete gehen SOFORT
+                 // raus statt bis zu ~200 ms gepuffert zu werden.
+                 NoDelay := 1;
+                 fpSetSockOpt(ClientSocket, OPT_IPPROTO_TCP, OPT_TCP_NODELAY,
+                              @NoDelay, SizeOf(NoDelay));
 
                  // === Orchestrator weist Startnummer zu (ab Index 1!) ===
                   PlayerIndex := -1;
@@ -2707,7 +3079,10 @@ begin
 
       SetString(self.FReceivedMessage, PAnsiChar(@self.FBuffer[0]), msg_length);
 
-      ThreadLog('Empfangen: "' + self.FReceivedMessage + '" von ' + NetAddrToStr(self.FclAddr.sin_addr));
+      // v7 (Latenz): KEIN Log pro Nachricht mehr - DIRs kamen bisher bei
+      // jedem Tastendruck jedes Clients in die Log-Queue und bremsten ueber
+      // das Console-Memo den Hauptthread (= sichtbare Ruckler nach kurzer
+      // Spielzeit). RESTART/DISCONNECT werden vom Orchestrator geloggt.
 
       // === Inputs an Orchestrator weiterleiten ===
       if Pos('DIR:', self.FReceivedMessage) = 1 then
@@ -2721,6 +3096,12 @@ begin
         // v6 (Phase 5): Restart-Vote des Clients
         if Assigned(Server) and Assigned(Server.FOrchestrator) then
           Server.FOrchestrator.AddVote(FPlayerIndex);
+      end
+      else if self.FReceivedMessage = MSG_CONTINUE then
+      begin
+        // v8: Gewinner moechte weiterspielen (Server prueft, ob er es darf)
+        if Assigned(Server) and Assigned(Server.FOrchestrator) then
+          Server.FOrchestrator.RequestContinue(FPlayerIndex);
       end
       else if self.FReceivedMessage = DISCONNECT_MESSAGE then
       begin
@@ -2783,6 +3164,8 @@ begin
             ThreadLog('Fehler beim Verbinden mit dem Server: ' + SysErrorMessage(SocketError));
             CloseSocket(self.FClientSocket);
             FClientSocket := INVALID_SOCKET;
+            // v8: sonst haengt der Wartebildschirm ('Verbinde...') ewig
+            InterLockedExchange(PendingConnLost, 1);
        end
        else
        begin
@@ -2858,6 +3241,7 @@ begin
                IntToStr(snakes_lngth - 1) + ' weitere Spieler...');
      // KEIN StartGame hier! Das triggert der Orchestrator über
      // PendingGameStart, sobald die Lobby voll ist.
+     ShowWaiting('Warte auf Spieler: 1/' + IntToStr(snakes_lngth) + ' verbunden');  // v8
 end;
 
 procedure TF_Window.Btn_singleplayerClick(Sender: TObject);
@@ -2900,6 +3284,7 @@ begin
                Form2.Visible:=true;
 
                Client:=TClientThread.Create(false,ip,port);
+               ShowWaiting('Verbinde mit ' + ip + ' ...');   // v8
           end
           else
           begin
@@ -2971,6 +3356,22 @@ begin
     Client.SendMessage(MSG_RESTART);             // Client -> Server
 end;
 
+procedure TF_Window.Btn_continueClick(Sender: TObject);
+begin
+  // v8: Weiterspielen anfordern (nur der Gewinner sieht den Button).
+  // Fortsetzung + Ausblenden der UI kommt per RESUME vom Server (Host:
+  // PendingResume) -> einheitlich fuer Host und Clients.
+  if not multiplayer_active then Exit;
+  Btn_continue.Visible := false;
+  if is_host then
+  begin
+    if Assigned(Server) and Assigned(Server.FOrchestrator) then
+      Server.FOrchestrator.RequestContinue(0);   // Host direkt (kein Socket)
+  end
+  else if Assigned(Client) then
+    Client.SendMessage(MSG_CONTINUE);            // Client -> Server
+end;
+
 procedure TF_Window.ResetToMenuUI;
 var
   i, j: Integer;
@@ -3009,6 +3410,10 @@ begin
   L_votes.Visible := false;
   Btn_restart.Visible := false;
   Btn_close.Visible := false;
+  L_waiting.Visible := false;      // v8
+  InterLockedExchange(PendingCount, 0);   // v8.1 (Fix): kein Stale-Stand
+  Btn_continue.Visible := false;   // v8
+  last_winner := -1;               // v8
   L_length1.Visible := false;
   L_length2.Visible := false;
   L_length3.Visible := false;
@@ -3150,6 +3555,10 @@ var
 begin
      ThreadCount:=0;
      ThreadCountLock := TCriticalSection.Create;
+     // v7 (Latenz): Windows-Timer-Aufloesung auf 1 ms heben - Sleep() und
+     // GetTickCount64 werden erst damit ms-genau (sonst ~15,6 ms Raster:
+     // Server-Tick und Input-Verarbeitung jitterten sichtbar).
+     timeBeginPeriod(1);
 
      // Thread-Log-Queue + Locks
      LogQueue := TStringList.Create;
@@ -3160,6 +3569,8 @@ begin
      PendingGameReset := 0;
      PendingVotes := 0;
      PendingConnLost := 0;
+     PendingCount := 0;      // v8
+     PendingResume := 0;     // v8
      GameState.Active := false;
 
      // Apfel-Raster an die TATSAECHLICHEN Spielfeld-Grenzen anpassen (v5.2):
@@ -3228,6 +3639,21 @@ begin
        OnClick := @Btn_revoteClick;
      end;
 
+     // v8: Weiterspielen-Button (nur Gewinner, selbe Zeile wie Disconnect -
+     // endgueltige Position setzt CenterVisibleRow beim Anzeigen).
+     Btn_continue := TButton.Create(Self);
+     with Btn_continue do
+     begin
+       Parent := Self;
+       Caption := 'Weiterspielen';
+       Left := btnX + 132;
+       Top := P_gameover.Top + P_gameover.Height + 8;
+       Width := 120;
+       Height := 30;
+       Visible := false;
+       OnClick := @Btn_continueClick;
+     end;
+
      L_votes := TLabel.Create(Self);
      with L_votes do
      begin
@@ -3263,8 +3689,22 @@ begin
        Visible := false;
      end;
 
+     // v8: Wartebildschirm-Label (Lobby). Position/Zentrierung setzt
+     // ShowWaiting bei jeder Anzeige neu (AutoSize-Breite variiert).
+     L_waiting := TLabel.Create(Self);
+     with L_waiting do
+     begin
+       Parent := Self;
+       Caption := '';
+       Font.Size := 14;
+       Font.Style := [fsBold];
+       Font.Color := clBlack;
+       Visible := false;
+     end;
+
      my_voted := false;
      mp_mode := 0;
+     last_winner := -1;      // v8
 
      // Multiplayer-Status
      multiplayer_active := false;
@@ -3283,7 +3723,7 @@ end;
 
 procedure TF_Window.LogFlushTimerTick(Sender: TObject);
 var
-  m, w, pv, cl: Integer;
+  m, w, pv, cl, c, r: Integer;
 begin
      FlushThreadLog;
 
@@ -3292,6 +3732,7 @@ begin
      if (m > 0) and (not game_started) then
      begin
           PendingGameStart := 0;
+          PendingCount := 0;      // v8.1 (Fix): Lobby-Stand verwerfen (Spiel laeuft)
           game_started := true;
           mp_mode := m;        // v6: fuer den RESET-Neuaufbau merken
           // HINWEIS: GameStateInit(mode) hat der Orchestrator bereits
@@ -3308,6 +3749,11 @@ begin
      begin
           PendingGameOver := 0;
           ShowGameOverUI(w - 2);   // Codierung: WinnerIdx + 2 (-1 = alle tot)
+          // v8: eigene Snake tot -> Death-UI sicherstellen (idempotent),
+          // z.B. Zuschauer nach RESUME (UI war ausgeblendet).
+          if (MyPlayerIndex >= 0) and (MyPlayerIndex <= 3) and
+             (not render_alive[MyPlayerIndex]) then
+            ShowDeathUI;
      end;
 
      // Vote-Stand -> Vote-Label (Codierung: voted*16 + needed + 1)
@@ -3327,6 +3773,27 @@ begin
           ThreadLog('Alle bereit - neue Runde gestartet!');
      end;
 
+     // v8: Lobby-Stand fuer den Host-Wartebildschirm (Codierung x*16+y+1)
+     // v8.1 (Fix): Flag IMMER konsumieren - der Guard darf das Loeschen nicht
+     // verhindern, sonst feuert ein alter Stand nach der Rueckkehr ins Menue.
+     c := PendingCount;
+     if c > 0 then
+     begin
+          PendingCount := 0;
+          if not game_started then
+            ShowWaiting('Warte auf Spieler: ' + IntToStr((c - 1) div 16) +
+                        '/' + IntToStr((c - 1) mod 16) + ' verbunden');
+     end;
+
+     // v8: Gewinner (Host) spielt weiter -> End-UI ausblenden
+     r := PendingResume;
+     if r > 0 then
+     begin
+          PendingResume := 0;
+          HideEndgameUI(MyPlayerIndex <> last_winner);
+          ThreadLog('Der Gewinner spielt weiter - Zuschauen!');
+     end;
+
      // Client: Server-Verbindung verloren (z.B. Host hat disconnected)
      cl := PendingConnLost;
      if cl > 0 then
@@ -3342,6 +3809,7 @@ end;
 
 procedure TF_Window.FormDestroy(Sender: TObject);
 begin
+     timeEndPeriod(1);   // v7: Gegenstueck zu timeBeginPeriod (FormCreate)
      // Locks freigeben
      if Assigned(ThreadCountLock) then
         ThreadCountLock.Free;
