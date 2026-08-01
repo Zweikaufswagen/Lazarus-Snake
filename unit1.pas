@@ -138,6 +138,15 @@ unit Unit1;
 {      Disconnect konnte sonst per DoReset die laufende Bonus-Runde abbrechen. }
 {      Stimmen bleiben stehen und zaehlen nach dem finalen GAMEOVER weiter.    }
 {    - Replik setzt Active bei RESUME ebenfalls zurueck (GS_ResumeGame).       }
+{                                                                              }
+{  v8.2 (Bugfixes, User-Report):                                               }
+{    - Weiterspielen blockiert: Der Game-Over-Check (AliveCount <= 1) feuerte  }
+{      nach RESUME sofort wieder (Gewinner = einzige lebende Snake) -> jetzt   }
+{      endet die Fortsetzung erst bei AliveCount = 0 (Gewinner stirbt).        }
+{    - Disconnect des Gewinners waehrend der Fortsetzung: FResumeActive wird   }
+{      sofort geloest -> der Tick beendet die Runde (kein ewiges Zuschauen).   }
+{    - Wartebildschirm nicht sichtbar: L_waiting bekommt eigenen weissen       }
+{      Hintergrund (Transparent := false) + BringToFront bei jeder Anzeige.    }
 {============================================================================}
 
 interface
@@ -1432,6 +1441,11 @@ begin
   // (Dir-' '-Continue) - sie bleibt als lebendes, stehendes Hindernis liegen.
   if idx >= 0 then
     GS_SetDirection(idx, ' ');
+  // v8.2 (Fix): Disconnect waehrend der Fortsetzung: Sperre sofort loesen ->
+  // der naechste Tick beendet die Runde (AliveCount <= 1 feuert dann wieder),
+  // sonst schauen die Zuschauer ewig einer stehenden Snake zu.
+  if FResumeActive <> 0 then
+    InterLockedExchange(FResumeActive, 0);
 
   // v6: Disconnect aendert die noetige Restart-Stimmenzahl -> neu zaehlen
   FVoteLock.Enter;
@@ -1604,7 +1618,11 @@ begin
 
   // === PHASE 5: Game Over, wenn hoechstens eine Snake lebt =================
   AliveCount := GS_AliveCount;
-  if AliveCount <= 1 then
+  // v8.2 (Fix): Waehrend der Fortsetzung (Weiterspielen, FResumeActive = 1)
+  // endet die Runde erst, wenn der Gewinner STIRBT (AliveCount = 0) - sonst
+  // loest der naechste Tick nach RESUME sofort wieder GAMEOVER aus (der
+  // Gewinner ist die einzige lebende Snake) und der Winner-Screen blockiert.
+  if (AliveCount <= 1) and ((FResumeActive = 0) or (AliveCount = 0)) then
   begin
     Winner := GS_FirstAliveSnake;   // -1 = alle tot
     GameStateStop;                  // keine weiteren Ticks (Reset startet neu)
@@ -2349,6 +2367,7 @@ begin
   F_Window.L_waiting.Left := (F_Window.ClientWidth - F_Window.L_waiting.Width) div 2;
   F_Window.L_waiting.Top := (F_Window.ClientHeight - F_Window.L_waiting.Height) div 2;
   F_Window.L_waiting.Visible := true;
+  F_Window.L_waiting.BringToFront;   // v8.2: ueber allen Spielfeld-Controls
 end;
 
 { === v8: End-UI ausblenden, wenn der Gewinner weiterspielt (RESUME) ========= }
@@ -3697,6 +3716,8 @@ begin
        Parent := Self;
        Caption := '';
        Font.Size := 14;
+       Transparent := false;   // v8.2: eigener Hintergrund -> unuebersehbar
+       Color := clWhite;
        Font.Style := [fsBold];
        Font.Color := clBlack;
        Visible := false;
